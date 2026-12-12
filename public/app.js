@@ -11,10 +11,6 @@ const state = {
   selection: { listIndex: 0, entryIndex: -1 },
   isTouch: matchMedia("(hover: none) and (pointer: coarse)").matches
     || /Mobi|Android/i.test(navigator.userAgent),
-  // Desktop: Enter on a freshly added entry saves-and-stops until the chain is
-  // armed, which that same commit does — so the next Enter, and every one after
-  // it, also opens the following entry. Disarmed by anything else (see keydown).
-  chainArmed: false,
   // The most recent list index that was actually selected (>= 0). Used to fall
   // back to a sensible list when nothing is selected (delete-list / toggle-view).
   lastListIndex: 0
@@ -742,7 +738,6 @@ function editEntry(listIndex, entryIndex, isNew = false, caretPos = null, chaina
   const stopKeepFocus = keepFocusOnTabSwitch(input);
   let cancelled = false;
   let chain = false;
-  let armsChain = false;
   const commit = () => {
     stopKeep();
     const v = undash(input.value.trim());
@@ -755,31 +750,21 @@ function editEntry(listIndex, entryIndex, isNew = false, caretPos = null, chaina
     else list.entries.splice(entryIndex, 1);
     save();
     setMode("normal"); render();
-    // Keep the chain alive across spawned entries so the new-list flow keeps
-    // making entries on each Enter until the field is committed by tapping out.
+    // Unchanged existing entry (or new-list flow): open the next entry below.
     if (chain && v) newEntryBelow(chainable);
-    // Desktop: this Enter only armed the chain (see keydown) — the next one starts
-    // it. Anything else (tapping out, an empty entry, editing an existing one)
-    // ends the burst.
-    else if (armsChain && v) state.chainArmed = true;
-    else state.chainArmed = false;
   };
   input.addEventListener("blur", () => { if (!cancelled) commit(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      // Desktop: only new entries chain, and only once the chain is armed — the
-      // first Enter-committed entry in a burst saves-and-stops, every one after
-      // that chains. Same rule on mobile, except Enter in an existing entry opens
-      // a new one below (mobile has no normal-mode Enter, so this is the only way
-      // to add an entry to a non-empty list). The new-list flow (chainable)
-      // always keeps going on either platform.
-      chain = chainable || (isNew && state.chainArmed) || (state.isTouch && !isNew);
-      armsChain = !chainable && isNew && !state.chainArmed;
+      // Smart chain: Enter on an existing entry left untouched opens a new one
+      // below; any edit (or a freshly typed new entry) commits and stops. The
+      // new-list flow (chainable) always keeps going. Same on both platforms.
+      chain = chainable || (!isNew && undash(input.value.trim()) === entry.text);
       input.blur();
     }
     else if (e.key === "Escape") {
-      e.preventDefault(); cancelled = true; stopKeep(); state.chainArmed = false;
+      e.preventDefault(); cancelled = true; stopKeep();
       if (!entry.text && !entry.image) { list.entries.splice(entryIndex, 1); if (isNew) history.pop(); save(); }
       setMode("normal"); render();
     }
@@ -1852,11 +1837,6 @@ function openImageViewFromNode(imgEl) {
   imgActs.remove = remove;
 })();
 
-// Clicking anywhere while not editing ends the Enter-chain burst.
-document.addEventListener("pointerdown", () => {
-  if (body.dataset.mode === "normal") state.chainArmed = false;
-});
-
 // ---------- click/tap outside a list deselects ----------
 // Clear the selection when the empty board area is activated. In single view the
 // active list must stay visible — nulling listIndex would leave no list with
@@ -1948,7 +1928,6 @@ document.addEventListener("keydown", (e) => {
     else if (key === "n") { e.preventDefault(); openPalette(true); }
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return; // let browser shortcuts (Ctrl+R, etc.) through
-  if (e.key !== "Enter") state.chainArmed = false; // anything but a straight Enter run ends the burst
 
   const dir = ARROWS[key];
   if (dir) { e.preventDefault(); (e.shiftKey ? shiftMove : move)(...dir); return; }
