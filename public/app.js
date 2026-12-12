@@ -1261,7 +1261,7 @@ function openBg() {
 
 // ---------- due dates ----------
 // `Entry.due` = "YYYY-MM-DD" (all-day) or "YYYY-MM-DDTHH:MM" (local time).
-// Times are coarse slots only (morning / evening / night), stored as their
+// Times are coarse slots only (morning / afternoon / evening), stored as their
 // fixed hour so the calendar feed and sorting need no special case.
 // Strings sort chronologically as-is (all-day before timed on the same day).
 // Reminders come from the server's /api/cal.ics feed (calendar app alarms).
@@ -1273,7 +1273,7 @@ const cap3 = (s) => cap(s).slice(0, 3);
 const pad2 = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const hhmm = (h, m) => `${pad2(h)}:${pad2(m)}`;
-const SLOTS = [["morning", 9], ["evening", 18], ["night", 21]];
+const SLOTS = [["morning", 9], ["afternoon", 13], ["evening", 18]];
 const slotName = (h) => SLOTS.find((x) => x[1] === h)[0];
 const slotDue = (day, name) => `${day}T${hhmm(SLOTS.find((x) => x[0] === name)[1], 0)}`;
 const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -1308,17 +1308,16 @@ function dueLong(due) {
 // Free text → due string; "" = no date; null = unparseable. Accepts today/tom,
 // weekdays (mon, next fri), +3d / in 2w / 1m, dec 12 / 12 dec [2027], 12/25,
 // 2026-12-25, a bare day of month (25), plus an optional slot anywhere
-// (morning, evening, night, or any prefix: m, e, n; tonight). Slot alone = today, tomorrow if past.
+// (morning, afternoon, evening, or any prefix: m, a, e). Slot alone = today, tomorrow if past.
 function parseDue(input, now = new Date()) {
   let s = input.trim().toLowerCase().replace(/\s+/g, " ");
   if (!s) return "";
   let time = null, bad = false;
-  // Slot word or any prefix of one (m, ev, nig). Weekday prefixes ("mo") stay
+  // Slot word or any prefix of one (m, af, ev). Weekday prefixes ("mo") stay
   // days unless last after a date ("mon mo" = morning; slot always comes last), and
   // units after a number ("3 m") keep their meaning.
   s = s.replace(/(?:^| )(?:in the |at )?([a-z]+)(?= |$)/g, (all, w, off, str) => {
     if (time || (/\d$/.test(str.slice(0, off)) && /^(d|days?|w|wks?|weeks?|m|months?)$/.test(w)) || (w.length === 2 && DAY_NAMES.some((n) => n.startsWith(w)) && !(off + all.length === str.length && /[a-z0-9] *$/.test(str.slice(0, off)) && !/(^| )next *$/.test(str.slice(0, off))))) return all;
-    if (w === "tonight") { time = [21, 0]; return " today "; }
     const slot = SLOTS.find(([n]) => n.startsWith(w));
     if (!slot) return all;
     time = [slot[1], 0];
@@ -1394,7 +1393,7 @@ function armDueTimer(plan) {
 // ---------- due dialog ----------
 // Desktop: type (live preview + calendar following it), Enter stores; clicking
 // a day fills the field. Touch (no keyboard, no Confirm): calendar → press day
-// → Morning / Evening / Night / None (header = that day) = stored and closed.
+// → Morning / Afternoon / Evening / None (header = that day) = stored and closed.
 // Touch backdrop: calendar = clear date; slot stage = all-day. Desktop backdrop = cancel.
 // Nodes (42 days) are built once and only re-marked; all
 // listeners are wired once (setupDue), state lives in `due` while open.
