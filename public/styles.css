@@ -57,6 +57,11 @@ body {
   animation: bg-out 0.3s var(--ease) forwards;
 }
 
+/* Held opaque until reveal(): board first, then picture fades in. */
+body:not(.ready) .bg.out {
+  animation-play-state: paused;
+}
+
 @keyframes bg-out {
   to { background-color: transparent; }
 }

@@ -375,7 +375,11 @@ function showBackground(bg) {
   document.querySelectorAll(".bg").forEach((el) => el.remove());
   if (!bg) return;
   const img = bgImg(bg);
-  if (img.complete && img.naturalWidth) return void body.prepend(img);
+  // Already decoded after first paint: swap in place. Before reveal, always
+  // cover: the cover's fade is paused until body.ready, so board paints first
+  // and the picture fades in after.
+  const ready = body.classList.contains("ready");
+  if (ready && img.complete && img.naturalWidth) return void body.prepend(img);
   img.ready.then(() => {
     if (shownBg !== bg || !img.naturalWidth || img.isConnected) return;
     const cover = Object.assign(document.createElement("div"), { className: "bg out" });
