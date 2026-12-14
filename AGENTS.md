@@ -65,6 +65,14 @@ sudo systemctl start plan
 
 ⚠️ Backups ref images `reconcile` deleted on that same write; restored entries lose images; `healBrokenImage` clears refs on first paint. Cost of zero-orphans requirement.
 
+## Daily slip (`src/print/`)
+PD01 cat thermal printer (BLE, fw 1.0.11, 384 dots/58 mm) prints today's + overdue dated entries at 11:00. Own process (`print.js` in `pkgs.plan`), host timer + oneshot (snowflake `hosts/alechomelab/printer.nix`); reads `plan.db` read-only, never touches the server. Nothing due → no radio use. Pi radio off between jobs (`powerOnBoot = false`): `Printer.open` powers adapter, unit `ExecStopPost` powers it off (covers crash/timeout).
+- `dbus.ts`: minimal D-Bus client (Bun unix socket, no deps) for BlueZ. `cat.ts`: `Printer.open(mac)` (filtered LE scan only if BlueZ doesn't know the device, connect, `StartNotify` ae02), `print(rows)`, `close(true)` disconnects (printer sleeps, radio idle).
+- Protocol `51 78 cmd 00 len data crc8 ff` → ae01; replies on ae02. Print: state (bit0 = no paper → throw) → quality `a4` → energy `af` → `be 01` → lattice start → rows `a2` (48 B, LSB = left) → feed `bd` → `a1 30 00` → lattice end → state; done = `ae 00`. State reply 3 B, byte 2 = battery %. PD01 ignores energy (tested 0..FFFF identical); darkness = quality: `0x35` (slowest) black, `0x32` gray.
+- `slip.ts`: `tasksFor` (no dedupe) → `layout` (pure, testable) → `slipRows`. Date right-aligned on first line (own line only if first line has a tag or no room); lines cropped to own ink (`font.ts` `line()`), gaps ink-to-ink; all-day first, no header; slot header only when ≥2 tasks share it, lone task gets right tag (`AM`/`PM`/`Eve`); only one slot present → no time info at all. Overdue = right tag `Nd`. Slots from stored hours (09/13/18; other hours bucketed <12/<17).
+- Font: Sora Regular 22pt pre-rendered by `gen-font.ts` (ImageMagick, `+antialias` = FreeType hinted mono → uniform 2-dot stems; thresholded AA gave 1-3 dot stems) → `sora.ts` (glyphs + `BASE` + `KERN` pair table from rendered pairs). Regenerate: `nsp imagemagick bun -c bun src/print/gen-font.ts <Sora-Regular.ttf> 22 src/print/sora.ts "<credit>"`.
+- `bun src/print/job.ts --items` / `--dry`: layout as text / ASCII art, no Bluetooth. `probe.ts <mac>`: query state/info; `--print`, `--ladder` test strips (paper!).
+
 ## Security
 - No auth; tailnet = access control.
 - `harden()` in `server.ts`, every response: page CSP (scripts self only, `frame-ancestors 'none'`), `nosniff`, `Referrer-Policy: no-referrer`, HSTS. `/api/` responses without own `Cache-Control` get `no-store`. New third-party script/frame → add to `CSP`.
