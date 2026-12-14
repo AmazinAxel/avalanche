@@ -182,6 +182,9 @@ function newSection(l) {
   const ul = document.createElement("ul");
   ul.className = "entries";
   ul.dataset.listId = l.id;
+  // Offset cached on scroll (layout is fresh then): render() never reads
+  // scrollTop, which forced a layout whenever anything had dirtied style.
+  ul.addEventListener("scroll", () => { ul._top = ul.scrollTop; }, { passive: true });
   el.append(name);
   // Trash over the header while the list is empty, "+" bottom-right for a new
   // entry at the top.
@@ -246,10 +249,10 @@ function render() {
   // Remember the last genuinely-selected list so we can fall back to it when the
   // selection is cleared (delete-list with nothing active, toggle-view, etc.).
   if (state.selection.listIndex >= 0) state.lastListIndex = state.selection.listIndex;
-  // Preserve per-list scroll positions for any section that has to move. Read
-  // before any write, so this never forces a layout.
+  // Preserve per-list scroll positions for any section that has to move: the
+  // scroll-cached offsets (newSection), no layout read.
   const scrolls = {};
-  listEls.forEach((el, id) => { scrolls[id] = el.lastChild.scrollTop; });
+  listEls.forEach((el, id) => { scrolls[id] = el.lastChild._top; });
   const boardScrollLeft = board.scrollLeft;
   let moved = false;
   // Scroll offsets to restore, written only once the board is final (end of
@@ -338,7 +341,7 @@ function render() {
     const left = switched ? 0 : boardScrollLeft;
     if (board.scrollLeft !== left) board.scrollLeft = left;
   }
-  for (const [ul, top] of tops) ul.scrollTop = top;
+  for (const [ul, top] of tops) ul.scrollTop = ul._top = top;
 }
 
 // A plan change drops the old background at once. A loaded one goes straight in;
@@ -863,7 +866,8 @@ function listButton(cls, label, icon, fn) {
   b.innerHTML = icon;
   // Keep the press away from Sortable (long-press drag) and the board's
   // swipe/deselect handlers.
-  fastTap(b, (e) => { e.stopPropagation(); fn(); });
+  b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  fastTap(b, fn);
   return b;
 }
 
@@ -1043,14 +1047,36 @@ function attachBackdropClose(dlg) {
   });
 }
 
-// Activate on pointerdown so a tapped item (e.g. a plan in the palette) fires the
-// instant the finger lands — no wait for the synthetic click on release and no
-// tap-highlight flash, so the modal just vanishes on press. preventDefault stops
-// the trailing click from firing the handler a second time. Falls back to click
-// off touch.
+// Touch: openers act on press (lowest latency), choices on release under the
+// finger, wherever the press began: hold the plan name, slide onto a plan, lift
+// = switched; slide off and lift elsewhere = nothing. A lift that hasn't moved
+// only counts on the choice it pressed, so a press that swaps the UI (day →
+// slots) never picks whatever lands under the finger. Off touch: click.
+const taps = new WeakMap(); // choice element → handler
+let tapDown = null, tapsWired = false; // tapDown = { x, y, el } of the live press
+const tapAt = (e) => {
+  for (let n = document.elementFromPoint(e.clientX, e.clientY), hit = n; n; n = n.parentElement)
+    if (taps.has(n)) return { el: n, hit };
+  return null;
+};
 function fastTap(el, fn) {
   if (!state.isTouch) { el.addEventListener("click", fn); return; }
-  el.addEventListener("pointerdown", (e) => { e.preventDefault(); swallowNextClick(); fn(e); });
+  taps.set(el, fn);
+  if (tapsWired) return;
+  tapsWired = true;
+  // Capture: sees the press before handlers that swap the UI under it.
+  addEventListener("pointerdown", (e) => {
+    tapDown = { x: e.clientX, y: e.clientY, el: tapAt(e)?.el };
+    if (tapDown.el) e.preventDefault(); // keep focus (open field) where it is
+  }, true);
+  addEventListener("pointercancel", () => { tapDown = null; }, true);
+  addEventListener("pointerup", (e) => {
+    const d = tapDown, t = tapAt(e);
+    tapDown = null;
+    if (!d || !t || (t.el !== d.el && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10)) return;
+    // false = not handled: leave the click alone. Else it would land on whatever the choice uncovered.
+    if (taps.get(t.el)({ target: t.hit }) !== false) swallowNextClick();
+  }, true);
 }
 
 // Dialog header = flurry's wallpaper header (cabin .scene): the active plan's
@@ -1142,7 +1168,9 @@ function openPalette(name = false) {
     state.data.activePlanId = planId;
     state.selection = startSelection();
     save();
-    ac.abort(); dlg.close(); setMode("normal"); render();
+    // Render first: it reads scroll positions, which the close + mode flip
+    // would dirty (forced full restyle + layout, then again for the frame).
+    render(); ac.abort(); dlg.close(); setMode("normal");
   };
 
   // Becomes flurry's Focus menu: header-only 400px card, 60 chars max. Keeps
@@ -1276,10 +1304,12 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const cap3 = (s) => cap(s).slice(0, 3);
 const pad2 = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-const hhmm = (h, m) => `${pad2(h)}:${pad2(m)}`;
-const SLOTS = [["morning", 9], ["afternoon", 13], ["evening", 18]];
-const slotName = (h) => SLOTS.find((x) => x[1] === h)[0];
-const slotDue = (day, name) => `${day}T${hhmm(SLOTS.find((x) => x[0] === name)[1], 0)}`;
+const SLOTS = { morning: 9, afternoon: 13, evening: 18 };
+const slotName = (h) => Object.keys(SLOTS).find((n) => SLOTS[n] === h);
+// Day + slot name -> due string; no/unknown slot ("none") = all-day.
+const withSlot = (day, name) => SLOTS[name] ? `${day}T${pad2(SLOTS[name])}:00` : day;
+// Due string -> editable text ("2026-12-25 morning").
+const dueText = (v) => v.slice(0, 10) + (v.length > 10 ? " " + slotName(+v.slice(11, 13)) : "");
 const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const dayDiff = (a, b) => Math.round((midnight(a) - midnight(b)) / 864e5);
 // "Dec 12", year appended when not this year.
@@ -1316,18 +1346,15 @@ function dueLong(due) {
 function parseDue(input, now = new Date()) {
   let s = input.trim().toLowerCase().replace(/\s+/g, " ");
   if (!s) return "";
-  let time = null, bad = false;
+  let time = null;
   // Slot word or any prefix of one (m, af, ev). Weekday prefixes ("mo") stay
   // days unless last after a date ("mon mo" = morning; slot always comes last), and
   // units after a number ("3 m") keep their meaning.
   s = s.replace(/(?:^| )(?:in the |at )?([a-z]+)(?= |$)/g, (all, w, off, str) => {
     if (time || (/\d$/.test(str.slice(0, off)) && /^(d|days?|w|wks?|weeks?|m|months?)$/.test(w)) || (w.length === 2 && DAY_NAMES.some((n) => n.startsWith(w)) && !(off + all.length === str.length && /[a-z0-9] *$/.test(str.slice(0, off)) && !/(^| )next *$/.test(str.slice(0, off))))) return all;
-    const slot = SLOTS.find(([n]) => n.startsWith(w));
-    if (!slot) return all;
-    time = [slot[1], 0];
-    return " ";
+    time = Object.keys(SLOTS).find((n) => n.startsWith(w));
+    return time ? " " : all;
   }).trim().replace(/^in /, "");
-  if (bad) return null;
   const today = midnight(now);
   const y = today.getFullYear(), mo = today.getMonth(), d = today.getDate();
   const add = (days) => new Date(y, mo, d + days);
@@ -1369,7 +1396,7 @@ function parseDue(input, now = new Date()) {
     date = exact(y, mo, +m[1]);
     if (date && date < today) date = exact(y, mo + 1, +m[1]);
   }
-  return date ? ymd(date) + (time ? "T" + hhmm(...time) : "") : null;
+  return date ? withSlot(ymd(date), time) : null;
 }
 
 // Dated entries first, soonest on top; undated keep their manual order below
@@ -1466,7 +1493,7 @@ function openDue(target = selected()) {
   const dlg = $("due");
   const cur = dueDate(target.entry.due);
   due = { ...target, shown: new Date(), day: null, cur };
-  $("due-input").value = target.entry.due ? (target.entry.due.length > 10 ? target.entry.due.slice(0, 10) + " " + slotName(+target.entry.due.slice(11, 13)) : target.entry.due) : "";
+  $("due-input").value = dueText(target.entry.due || "");
   setScene(dlg);
   const wall = dlg.querySelector(".scene").style.cssText; // same wallpaper on every panel
   dlg.querySelectorAll(".scene").forEach((s) => { s.style.cssText = wall; });
@@ -1516,7 +1543,7 @@ function setupDue() {
     }
     // Desktop: fill the field (keeps a typed time), keep typing.
     const v = parseDue(input.value);
-    input.value = d + (v?.length > 10 ? " " + slotName(+v.slice(11, 13)) : "");
+    input.value = dueText(d + (v?.slice(10) || ""));
     showDue();
     input.focus();
   });
@@ -1527,10 +1554,10 @@ function setupDue() {
   });
   if (!state.isTouch) return;
 
-  press($("due-slots"), (e) => {
+  fastTap($("due-slots"), (e) => {
     const slot = e.target.closest("[data-slot]")?.dataset.slot;
     if (!slot) return false;
-    commitDue(slot === "none" ? due.day : slotDue(due.day, slot));
+    commitDue(withSlot(due.day, slot));
   });
 }
 
@@ -2198,7 +2225,7 @@ function setupTouch() {
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1, 0);
   });
 
-  // Chrome buttons fire on press, not on the synthetic click on release.
+  // Chrome buttons fire on release (fastTap), no wait for the synthetic click.
   // Undo/redo commit an open field first.
   const commitThen = (fn) => () => { if (isField(document.activeElement)) document.activeElement.blur(); fn(); };
   const acts = {
@@ -2208,14 +2235,14 @@ function setupTouch() {
     redo: commitThen(redo),
     "img-del": () => imgActs.remove()
   };
-  fastTap($("actions"), (e) => acts[e.target.closest("button")?.dataset.act]?.());
+  fastTap($("actions"), (e) => { const act = acts[e.target.closest("button")?.dataset.act]; if (!act) return false; act(); });
   // Copy on click, not press: a touch pointerdown is no user activation and iOS
-  // refuses clipboard writes without one. Kept out of the bar's fastTap (which
-  // would swallow this click).
+  // refuses clipboard writes without one. The bar's fastTap returns false for it
+  // (leaves this click alone).
   const copyBtn = $("actions").querySelector("[data-act=img-copy]");
-  copyBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   copyBtn.addEventListener("click", () => imgActs.copy());
-  fastTap($("m-palette"), () => openPalette());
+  // Opener: on press, so the same touch can slide onto a plan and lift.
+  $("m-palette").addEventListener("pointerdown", (e) => { e.preventDefault(); openPalette(); });
 }
 
 // Backdrop click closes a dialog (mobile expectation).
@@ -2239,18 +2266,8 @@ $("img-view").addEventListener("pointerdown", (e) => {
   $("img-view").close();
 });
 
-// Modal Confirm buttons submit on pointerdown so they react on press, not on the
-// delayed click. preventDefault stops the trailing click from submitting twice.
-if (state.isTouch) {
-  document.querySelectorAll(".confirm-btn").forEach((btn) => {
-    btn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      swallowNextClick(); // closing on press lets the trailing click fall through to the board
-      btn.form?.requestSubmit(btn);
-    });
-  });
-}
-
+// Modal Confirm buttons submit on release (fastTap), not the delayed click.
+if (state.isTouch) document.querySelectorAll(".confirm-btn").forEach((btn) => fastTap(btn, () => btn.form?.requestSubmit(btn)));
 
 // ---------- prewarm ----------
 // First paint builds and lays out only what's on screen. Everything else is

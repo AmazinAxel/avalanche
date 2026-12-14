@@ -523,10 +523,18 @@ body.touch {
   height: 100dvh;
 }
 
-/* Buttons and palette rows act on pointerdown (fastTap): no double-tap-zoom wait. */
+/* Buttons and palette rows act on release (fastTap): no double-tap-zoom wait. */
 body.touch button,
 body.touch #palette-list li {
   touch-action: manipulation;
+}
+
+/* Press-slide-release (fastTap): a finger sliding from the plan name onto a
+   row, or from a day onto a slot, must not turn into a pan (pointercancel). */
+body.touch #m-palette,
+body.touch #palette,
+body.touch #due {
+  touch-action: none;
 }
 
 /* Long-press must not select modal chrome; fields stay selectable. */
@@ -853,7 +861,7 @@ body.touch.kb.ed-entry[data-mode="insert"] #due-btn {
 }
 
 .cal-nav,
-#due-clock {
+#due-slots {
   display: none;
 }
 
@@ -920,17 +928,13 @@ body.touch #due[data-step="time"] #due-cal {
   display: none;
 }
 
-body.touch #due[data-step="time"] #due-clock {
-  display: block;
-  padding: var(--m);
-}
-
-/* Slot picker: four full-width buttons; current slot = cabin .active look. */
-#due-slots {
+body.touch #due[data-step="time"] #due-slots {
   display: grid;
   gap: var(--m);
 }
 
+/* Slot picker: raw cabin buttons straight on the card, full width; current
+   slot = cabin .active look. */
 #due-slots button {
   font-size: 16px;
   font-weight: 500;
