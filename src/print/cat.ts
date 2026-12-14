@@ -157,13 +157,14 @@ export class Printer {
     if ((st.data[0] ?? 0) & 1) throw new Error("printer: out of paper");
     // Trailing state query → printer answers ae 00 once the job is through.
     await this.writeFrames([
+      frame(CMD.retract, [0x20, 0x00]), // pull back last push so torn edge sits near head (less top blank); untested on PD01
       frame(CMD.quality, [quality]),
       frame(CMD.energy, [energy >> 8, energy & 0xff]), // big-endian; ignored by PD01, kept per reference sequence
       frame(CMD.drawMode, [0x01]), // "apply energy"
       frame(CMD.lattice, LATTICE_START),
       ...rows.map((r) => frame(CMD.bitmap, r)),
       frame(CMD.feed, [feed]),
-      frame(CMD.paper, [0x24, 0x00]), // trailing push past the tear bar; 0x18 too short, 0x30 too much
+      frame(CMD.paper, [0x28, 0x00]), // trailing push past the tear bar; 0x24 tears on last ink, 0x30 too much
       frame(CMD.lattice, LATTICE_END),
       frame(CMD.state),
     ]);
