@@ -163,7 +163,7 @@ export class Printer {
       frame(CMD.lattice, LATTICE_START),
       ...rows.map((r) => frame(CMD.bitmap, r)),
       frame(CMD.feed, [feed]),
-      frame(CMD.paper, [0x10, 0x00]), // trailing push past the tear bar; was 0x30 (wasted top margin on next slip)
+      frame(CMD.paper, [0x50, 0x00]), // trailing push past the tear bar; 0x10 left ~2 text lines behind it
       frame(CMD.lattice, LATTICE_END),
       frame(CMD.state),
     ]);
