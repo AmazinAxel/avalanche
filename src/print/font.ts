@@ -67,16 +67,28 @@ function diamond(canvas: Uint8Array[], x: number): [number, number] {
   return [cy - R, cy + R + 1];
 }
 
+// Printed block + how far its ink pokes past the cap-height..baseline box (above: ascenders/accents
+// taller than caps, below: descenders). Spacing is measured box to box so lines look evenly spaced
+// whatever letters they hold.
+export type Block = Uint8Array[] & { over?: number; under?: number };
+
+const CAP = span(glyph(0x48))!; // "H": [cap top, baseline)
+
 // One printed line from text pieces at x offsets (shared baseline), cropped to the ink actually
-// present: no reserved ascender/descender rows. Pieces past WIDTH are cut; caller wraps with textWidth.
-export function line(parts: [text: string, x: number][]): Uint8Array[] {
+// present (no reserved ascender/descender rows); over/under = ink beyond the cap box. Pieces past
+// WIDTH are cut; caller wraps with textWidth.
+export function line(parts: [text: string, x: number][]): Block {
   const canvas = Array.from({ length: LINE_H }, () => new Uint8Array(ROW_BYTES));
   let top = LINE_H, bottom = 0;
   for (const [text, x] of parts) {
     const s = text === DIAMOND ? diamond(canvas, x) : draw(canvas, text, x);
     if (s) { top = Math.min(top, s[0]); bottom = Math.max(bottom, s[1]); }
   }
-  return top < bottom ? canvas.slice(top, bottom) : [];
+  if (top >= bottom) return [];
+  top = Math.min(top, CAP[0]); bottom = Math.max(bottom, CAP[1]); // box always spans the caps
+  const b: Block = canvas.slice(top, bottom);
+  b.over = CAP[0] - top; b.under = bottom - CAP[1];
+  return b;
 }
 
 export const renderLine = (text: string, x = 0) => line([[text, x]]);

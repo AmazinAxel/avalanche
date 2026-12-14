@@ -155,16 +155,23 @@ export class Printer {
   async print(rows: Uint8Array[], { energy = 0, quality = 0x35, feed = 1 } = {}) {
     const st = await this.ask(CMD.state);
     if ((st.data[0] ?? 0) & 1) throw new Error("printer: out of paper");
+    // Pull back part of the last job's trailing push: less top blank. Must stay well short of the push:
+    // the roller sits at the head, a torn edge pulled back to it falls off and jams. 0x06 fed clean;
+    // 0x08+ jammed (limit varies per tear). Slip starts on ink; only top feed = backlash push below.
+    // Own command + state round-trip: bundled into the job frames, PD01 ignored it (tested).
+    await this.send(CMD.retract, [0x06, 0x00]);
+    await Bun.sleep(2000); // retract reports nothing when done; job sent right away cancels it (tested)
+    await this.ask(CMD.state);
     // Trailing state query → printer answers ae 00 once the job is through.
     await this.writeFrames([
-      frame(CMD.retract, [0x20, 0x00]), // pull back last push so torn edge sits near head (less top blank); untested on PD01
+      frame(CMD.paper, [0x04, 0x00]), // take up gear backlash after retract (else first rows print skewed)
       frame(CMD.quality, [quality]),
       frame(CMD.energy, [energy >> 8, energy & 0xff]), // big-endian; ignored by PD01, kept per reference sequence
       frame(CMD.drawMode, [0x01]), // "apply energy"
       frame(CMD.lattice, LATTICE_START),
       ...rows.map((r) => frame(CMD.bitmap, r)),
       frame(CMD.feed, [feed]),
-      frame(CMD.paper, [0x28, 0x00]), // trailing push past the tear bar; 0x24 tears on last ink, 0x30 too much
+      frame(CMD.paper, [0x2c, 0x00]), // trailing push past the tear bar; 0x24 tears on last ink, 0x28 just short, 0x30 too much
       frame(CMD.lattice, LATTICE_END),
       frame(CMD.state),
     ]);

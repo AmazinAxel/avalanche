@@ -16,7 +16,7 @@
 // time is classed by hour so legacy entries still land somewhere sensible.
 
 import type { Data } from "../plan-store";
-import { DIAMOND, DIAMOND_W, ROW_BYTES, WIDTH, line, textWidth } from "./font";
+import { type Block, DIAMOND, DIAMOND_W, ROW_BYTES, WIDTH, line, textWidth } from "./font";
 
 export type Task = { text: string; slot: Slot; late: number; due: string };
 type Slot = 0 | 1 | 2 | 3; // all-day, morning, afternoon, evening
@@ -24,11 +24,10 @@ const HEADER = ["", "Morning", "Afternoon", "Evening"];
 const ORDER: Slot[] = [1, 2, 3, 0]; // all-day last (overdue group goes first, separately)
 const MAX_LATE = 2;   // 3+ days overdue → dropped
 
-// Gaps are ink to ink (lines carry no padding of their own).
-const GAP_LINE = 3;   // wrapped lines of one task
-const GAP_TASK = 6;   // between tasks
-const GAP_RULE = 8;   // around a rule
-const GAP_GROUP = 12; // last task → next rule
+// Gaps are box to box: baseline of one block to cap top of the next (bars: their own edge), so
+// descenders/ascenders never make spacing look uneven. One gap between every block (date, rules, tasks).
+const GAP = 10;
+const GAP_LINE = 7;   // wrapped lines of one task
 const INDENT = DIAMOND_W + 6;
 const TAG_GAP = 12;   // min px between text and a right-aligned tag / label and its rule
 const THIN = 2, THICK = 4;
@@ -107,11 +106,21 @@ export function layout(tasks: Task[], now: Date): Slip | null {
   return { date, items };
 }
 
+// Append block b to rows, box gap apart: ink overshoot on either side eats into the gap (≥1 blank row).
+// rows inherits over (first block) and under (last block).
+function stack(rows: Block, gap: number, b: Block) {
+  if (!b.length) return;
+  if (rows.length) rows.push(...blank(Math.max(1, gap - (rows.under ?? 0) - (b.over ?? 0))));
+  else rows.over = b.over;
+  rows.push(...b);
+  rows.under = b.under;
+}
+
 const blank = (n: number) => Array.from({ length: n }, () => new Uint8Array(ROW_BYTES));
 const fill = (row: Uint8Array, from: number) => { for (let px = from; px < WIDTH; px++) row[px >> 3]! |= 1 << (px & 7); };
 
 // Rule: optional label, then a bar to the right edge vertically centered on the label's caps.
-function ruleRows(label: string | undefined, thick: boolean): Uint8Array[] {
+function ruleRows(label: string | undefined, thick: boolean): Block {
   const h = thick ? THICK : THIN;
   if (!label) { const rows = blank(h); rows.forEach((r) => fill(r, 0)); return rows; }
   const rows = line([[label, 0]]);
@@ -120,13 +129,12 @@ function ruleRows(label: string | undefined, thick: boolean): Uint8Array[] {
   return rows;
 }
 
-function taskRows(text: string, tag: string | undefined): Uint8Array[] {
+function taskRows(text: string, tag: string | undefined): Block {
   const body = WIDTH - INDENT;
   const first = tag ? body - textWidth(tag) - TAG_GAP : body;
-  const rows: Uint8Array[] = [];
+  const rows: Block = [];
   wrap(text, body, first).forEach((t, i) => {
-    if (i) rows.push(...blank(GAP_LINE));
-    rows.push(...line([
+    stack(rows, GAP_LINE, line([
       [t, INDENT],
       ...(i === 0 ? [[DIAMOND, 0] as [string, number]] : []),
       ...(i === 0 && tag ? [[tag, WIDTH - textWidth(tag)] as [string, number]] : []),
@@ -139,15 +147,8 @@ function taskRows(text: string, tag: string | undefined): Uint8Array[] {
 export function slipRows(tasks: Task[], now: Date): Uint8Array[] {
   const slip = layout(tasks, now);
   if (!slip) return [];
-  const rows = line([[slip.date, Math.max(0, (WIDTH - textWidth(slip.date)) >> 1)]]);
-  let prev: Item["kind"] = "rule"; // date behaves like a rule for spacing
-  for (const it of slip.items) {
-    if (it.kind === "rule") {
-      rows.push(...blank(prev === "task" ? GAP_GROUP : GAP_RULE), ...ruleRows(it.label, it.thick));
-    } else {
-      rows.push(...blank(prev === "rule" ? GAP_RULE : GAP_TASK), ...taskRows(it.text, it.tag));
-    }
-    prev = it.kind;
-  }
+  const rows: Block = [];
+  stack(rows, GAP, line([[slip.date, Math.max(0, (WIDTH - textWidth(slip.date)) >> 1)]]));
+  for (const it of slip.items) stack(rows, GAP, it.kind === "rule" ? ruleRows(it.label, it.thick) : taskRows(it.text, it.tag));
   return rows;
 }
