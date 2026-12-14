@@ -1329,7 +1329,8 @@ function dueLabel(due, now = new Date()) {
   const { date, timed } = p;
   const n = dayDiff(date, now);
   let text = n < 0 ? `${-n}d late` : n === 0 ? "Today" : n === 1 ? "Tomorrow" : n < 7 ? cap3(DAY_NAMES[date.getDay()]) : monthDay(date, now);
-  if (timed && n >= 0) text += " " + slotName(date.getHours());
+  if (timed && n === 0) text = "This " + slotName(date.getHours());
+  else if (timed && n > 0) text += " " + slotName(date.getHours());
   return { text, late: timed ? date <= now : n < 0 };
 }
 
