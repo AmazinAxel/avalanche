@@ -23,7 +23,7 @@ const tasks = tasksFor(JSON.parse(row.json) as Data, now);
 if (process.argv.includes("--items")) {
   const slip = layout(tasks, now);
   console.log(slip ? `date   ${slip.date}` : "nothing due");
-  for (const it of slip?.items ?? []) console.log(`${it.kind.padEnd(6)} ${it.text}${it.tag ? `  [${it.tag}]` : ""}`);
+  for (const it of slip?.items ?? []) console.log(it.kind === "rule" ? `rule   ${it.label ?? ""}${it.thick ? " (thick)" : ""}` : `task   ${it.text}${it.tag ? `  [${it.tag}]` : ""}`);
   process.exit(0);
 }
 const rows = slipRows(tasks, now);

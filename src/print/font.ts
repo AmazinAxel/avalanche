@@ -53,13 +53,27 @@ function draw(canvas: Uint8Array[], text: string, x: number): [number, number] |
   return ink;
 }
 
+// Task marker: filled square rotated 45°, drawn (not a font glyph), centered on the x-height.
+export const DIAMOND = "◆";
+const R = 4; // half-diagonal → 9 px across
+export const DIAMOND_W = 2 * R + 1;
+function diamond(canvas: Uint8Array[], x: number): [number, number] {
+  const [t, b] = span(glyph(0x78))!; // "x"
+  const cy = (t + b - 1) >> 1;
+  for (let dy = -R; dy <= R; dy++) {
+    const row = canvas[cy + dy]!;
+    for (let px = x + Math.abs(dy); px <= x + 2 * R - Math.abs(dy); px++) row[px >> 3]! |= 1 << (px & 7);
+  }
+  return [cy - R, cy + R + 1];
+}
+
 // One printed line from text pieces at x offsets (shared baseline), cropped to the ink actually
 // present: no reserved ascender/descender rows. Pieces past WIDTH are cut; caller wraps with textWidth.
 export function line(parts: [text: string, x: number][]): Uint8Array[] {
   const canvas = Array.from({ length: LINE_H }, () => new Uint8Array(ROW_BYTES));
   let top = LINE_H, bottom = 0;
   for (const [text, x] of parts) {
-    const s = draw(canvas, text, x);
+    const s = text === DIAMOND ? diamond(canvas, x) : draw(canvas, text, x);
     if (s) { top = Math.min(top, s[0]); bottom = Math.max(bottom, s[1]); }
   }
   return top < bottom ? canvas.slice(top, bottom) : [];
