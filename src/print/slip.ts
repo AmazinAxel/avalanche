@@ -2,7 +2,7 @@
 //
 // Layout (paper is the budget: every line cropped to its own ink):
 //        Sunday, December 13th        date centered
-//   Due now! ───────────────────      overdue (1..MAX_LATE days) first: label + 2-dot rule
+//   Do now! ───────────────────      overdue (1..MAX_LATE days) first: label + 2-dot rule
 //   Morning ────────────────────      timed slot: label + 2-dot rule to the edge
 //   ◆ task                  2d ago    every task gets a diamond (overdue: right tag)
 //   Afternoon ──────────────────
@@ -10,7 +10,7 @@
 //   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━      all-day: bare 4-dot rule, always last
 //   ◆ task
 // Only one today-group present → treated as all-day (bare thick rule, no label).
-// Overdue (1..MAX_LATE days) → "Due now!" group first, oldest first, tag "Nd ago"; older → never printed
+// Overdue (1..MAX_LATE days) → "Do now!" group first, oldest first, tag "Nd ago"; older → never printed
 // (a forgotten task stops spamming paper; a slip of only stale tasks doesn't print).
 // Slots = fixed hours the due dialog stores (09:00 / 13:00 / 18:00); any other
 // time is classed by hour so legacy entries still land somewhere sensible.
@@ -95,7 +95,7 @@ export function layout(tasks: Task[], now: Date): Slip | null {
   const groups = ORDER.map((s) => today.filter((t) => t.slot === s)).filter((g) => g.length);
   const items: Item[] = [];
   if (late.length) {
-    items.push({ kind: "rule", label: "Due now!", thick: false });
+    items.push({ kind: "rule", label: "Do now!", thick: false });
     for (const t of late) items.push({ kind: "task", text: t.text, tag: `${t.late}d ago` });
   }
   for (const g of groups) {
