@@ -61,6 +61,7 @@ export class Printer {
       [`type='signal',sender='${BLUEZ}',interface='${PROPS}',member='PropertiesChanged',path_namespace='${dev}'`]);
 
     // Unknown to BlueZ (fresh host, cache expired): filtered LE scan until it appears, then stop.
+    // Filter on af30: the only service UUID the PD01 advertises (ae30 is not in its advert).
     // Radio scans only for these seconds; caller bounds total time (systemd TimeoutStartSec).
     const known = await bus.call(BLUEZ, dev, PROPS, "Get", "ss", ["org.bluez.Device1", "Address"]).then(() => true, () => false);
     if (!known) {
@@ -69,7 +70,7 @@ export class Printer {
         [`type='signal',sender='${BLUEZ}',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'`]);
       const found = new Promise<void>((r) => signals.push((s) => { if (s.member === "InterfacesAdded" && s.body[0] === dev) r(); }));
       await bus.call(BLUEZ, hci, "org.bluez.Adapter1", "SetDiscoveryFilter", "a{sv}",
-        [new Map<string, [string, unknown]>([["Transport", ["s", "le"]], ["UUIDs", ["as", [uuid("ae30")]]]])]);
+        [new Map<string, [string, unknown]>([["Transport", ["s", "le"]], ["UUIDs", ["as", [uuid("af30")]]]])]);
       await bus.call(BLUEZ, hci, "org.bluez.Adapter1", "StartDiscovery");
       await found;
       await bus.call(BLUEZ, hci, "org.bluez.Adapter1", "StopDiscovery");
