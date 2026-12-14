@@ -1484,7 +1484,12 @@ function commitDue(v) {
   // Selection follows the entry to its sorted spot.
   const li = activePlan().lists.indexOf(list);
   if (li >= 0) { state.selection.listIndex = li; state.selection.entryIndex = list.entries.indexOf(entry); }
+  // Render before close: the close event fires a task later, so rendering
+  // there showed one frame of closed dialog over the stale board.
   due.done = true;
+  setMode("normal");
+  render();
+  scrollSelectionIntoView();
   $("due").close();
 }
 
@@ -1548,8 +1553,7 @@ function setupDue() {
     input.focus();
   });
   dlg.addEventListener("close", () => {
-    setMode("normal");
-    if (due.done) { render(); scrollSelectionIntoView(); }
+    if (!due.done) setMode("normal");
     due = null;
   });
   if (!state.isTouch) return;
