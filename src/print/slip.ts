@@ -150,5 +150,13 @@ export function slipRows(tasks: Task[], now: Date): Uint8Array[] {
   const rows: Block = [];
   stack(rows, GAP, line([[slip.date, Math.max(0, (WIDTH - textWidth(slip.date)) >> 1)]]));
   for (const it of slip.items) stack(rows, GAP, it.kind === "rule" ? ruleRows(it.label, it.thick) : taskRows(it.text, it.tag));
-  return rows;
+  return flip(rows);
+}
+
+// Rotate 180°: rows reversed, each mirrored (LSB = left). The printer's unavoidable leading blank
+// (head-to-tear-bar gap) then sits below the slip = strip that clips into the stand; the date
+// comes out last, cleared past the tear bar by the trailing push.
+const REV = new Uint8Array(256).map((_, b) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((b >> i) & 1) << (7 - i); return r; });
+function flip(rows: Uint8Array[]): Uint8Array[] {
+  return rows.toReversed().map((r) => r.toReversed().map((b) => REV[b]!));
 }

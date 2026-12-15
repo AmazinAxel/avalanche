@@ -155,16 +155,10 @@ export class Printer {
   async print(rows: Uint8Array[], { energy = 0, quality = 0x35, feed = 1 } = {}) {
     const st = await this.ask(CMD.state);
     if ((st.data[0] ?? 0) & 1) throw new Error("printer: out of paper");
-    // Pull back part of the last job's trailing push: less top blank. Must stay well short of the push:
-    // the roller sits at the head, a torn edge pulled back to it falls off and jams. 0x06 fed clean;
-    // 0x08+ jammed (limit varies per tear). Slip starts on ink; only top feed = backlash push below.
-    // Own command + state round-trip: bundled into the job frames, PD01 ignored it (tested).
-    await this.send(CMD.retract, [0x06, 0x00]);
-    await Bun.sleep(2000); // retract reports nothing when done; job sent right away cancels it (tested)
-    await this.ask(CMD.state);
+    // No retract: the head-to-tear-bar blank lands at the paper's leading edge, which the slip (printed
+    // upside down, see slip.ts) uses as its bottom clip strip. Retract (a0) works but jammed at >= 0x08.
     // Trailing state query → printer answers ae 00 once the job is through.
     await this.writeFrames([
-      frame(CMD.paper, [0x04, 0x00]), // take up gear backlash after retract (else first rows print skewed)
       frame(CMD.quality, [quality]),
       frame(CMD.energy, [energy >> 8, energy & 0xff]), // big-endian; ignored by PD01, kept per reference sequence
       frame(CMD.drawMode, [0x01]), // "apply energy"
