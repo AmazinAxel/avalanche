@@ -215,6 +215,7 @@ function fillEntry(it, e) {
   if (e.image) it.appendChild(imgFor(e.image, e.imageSize));
   it.toggleAttribute("data-sep", isSep(e.text));
   it.toggleAttribute("data-todo", !!e.todo);
+  it.toggleAttribute("data-img-only", !!e.image && !e.text);
   it._k = k;
   return true;
 }
@@ -663,6 +664,7 @@ function editEntry(listIndex, entryIndex, isNew = false, caretPos = null, chaina
   const img = it.querySelector("img"), tag = it.querySelector(".due");
   it.textContent = "";
   it._k = null;
+  it.removeAttribute("data-img-only"); // editor sits above the image: keep its gap
   const input = document.createElement("textarea");
   input.value = entry.text;
   input.rows = 1;

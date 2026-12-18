@@ -316,6 +316,12 @@ body.touch:not([data-mode="insert"]) .entry[data-selected]:not([data-todo]) {
   aspect-ratio: var(--w) / var(--h);
 }
 
+/* image-only entry (no text): no top gap, so the row's own
+   padding spaces it evenly on all sides */
+.entry[data-img-only] img {
+  margin-top: 0;
+}
+
 /* full-screen image preview: non-modal (show()), dimmed board showing through;
    on touch it ends above the bottom bar, which swaps in the preview buttons */
 #img-view {
