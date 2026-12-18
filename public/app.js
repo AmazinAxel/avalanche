@@ -1412,12 +1412,12 @@ function showCursor() {
 }
 
 // Stores `v` (canonical due string, "" = clear) and closes.
-function commitDue(v) {
+function commitDue(v, keep = false) {
   const { list, entry } = due;
   if (v !== (entry.due || "")) {
     pushHistory();
     if (v) entry.due = v; else delete entry.due;
-    sortByDue(list);
+    if (!keep) sortByDue(list); // Shift+commit (desktop): date set, position kept
     save();
   }
   // Selection follows the entry to its sorted spot.
@@ -1507,7 +1507,7 @@ function setupDue() {
       due.day = new Date(d.getFullYear(), d.getMonth(), d.getDate() + DUE_STEPS[k]);
       showCursor();
     }
-    else if (DUE_KEYS[k]) commitDue(withSlot(ymd(due.day), DUE_KEYS[k]));
+    else if (DUE_KEYS[k]) commitDue(withSlot(ymd(due.day), DUE_KEYS[k]), e.shiftKey);
     else if (k === "Escape" || k === "Backspace" || k === "Delete") commitDue("");
     else return;
     e.preventDefault(); e.stopPropagation(); // board key handler would see Esc after close (deselects)
