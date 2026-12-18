@@ -1310,8 +1310,6 @@ const SLOTS = { morning: 9, afternoon: 13, evening: 18 };
 const slotName = (h) => Object.keys(SLOTS).find((n) => SLOTS[n] === h);
 // Day + slot name -> due string; no/unknown slot ("none") = all-day.
 const withSlot = (day, name) => SLOTS[name] ? `${day}T${pad2(SLOTS[name])}:00` : day;
-// Due string -> editable text ("2026-12-25 morning").
-const dueText = (v) => v.slice(0, 10) + (v.length > 10 ? " " + slotName(+v.slice(11, 13)) : "");
 const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const dayDiff = (a, b) => Math.round((midnight(a) - midnight(b)) / 864e5);
 // "Dec 12", year appended when not this year.
@@ -1342,66 +1340,6 @@ function dueLong(due) {
   return `${cap3(DAY_NAMES[date.getDay()])} ${monthDay(date)}${timed ? ", " + slotName(date.getHours()) : ""}`;
 }
 
-// Free text → due string; "" = no date; null = unparseable. Accepts today/tom,
-// weekdays (mon, next fri), +3d / in 2w / 1m, dec 12 / 12 dec [2027], 12/25,
-// 2026-12-25, a bare day of month (25), plus an optional slot anywhere
-// (morning, afternoon, evening, or any prefix: m, a, e). Slot alone = today, tomorrow if past.
-function parseDue(input, now = new Date()) {
-  let s = input.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!s) return "";
-  let time = null;
-  // Slot word or any prefix of one (m, af, ev). Weekday prefixes ("mo") stay
-  // days unless last after a date ("mon mo" = morning; slot always comes last), and
-  // units after a number ("3 m") keep their meaning.
-  s = s.replace(/(?:^| )(?:in the |at )?([a-z]+)(?= |$)/g, (all, w, off, str) => {
-    if (time || (/\d$/.test(str.slice(0, off)) && /^(d|days?|w|wks?|weeks?|m|months?)$/.test(w)) || (w.length === 2 && DAY_NAMES.some((n) => n.startsWith(w)) && !(off + all.length === str.length && /[a-z0-9] *$/.test(str.slice(0, off)) && !/(^| )next *$/.test(str.slice(0, off))))) return all;
-    time = Object.keys(SLOTS).find((n) => n.startsWith(w));
-    return time ? " " : all;
-  }).trim().replace(/^in /, "");
-  const today = midnight(now);
-  const y = today.getFullYear(), mo = today.getMonth(), d = today.getDate();
-  const add = (days) => new Date(y, mo, d + days);
-  // Exact calendar date, or null when it rolls over (feb 30).
-  const exact = (yy, mm, dd) => { const t = new Date(yy, mm, dd); return t.getMonth() === ((mm % 12) + 12) % 12 && t.getDate() === dd ? t : null; };
-  const monthOf = (w) => w.length >= 3 ? MONTH_NAMES.findIndex((n) => n.startsWith(w)) : -1;
-  const dayOf = (w) => DAY_NAMES.findIndex((n) => n.startsWith(w));
-  // No year given: this year, or next once the day has passed.
-  const upcoming = (mm, dd) => { const t = exact(y, mm, dd); return t && t < today ? exact(y + 1, mm, dd) : t; };
-  let date = null, m;
-  if (!s) {
-    if (!time) return null;
-    date = time[0] * 60 + time[1] <= now.getHours() * 60 + now.getMinutes() ? add(1) : today;
-  }
-  else if (/^(today|tod|now)$/.test(s)) date = today;
-  else if (/^(tomorrow|tom|tmr|tmrw)$/.test(s)) date = add(1);
-  else if (s === "next week") date = add(7);
-  else if ((m = /^\+?(\d+) ?(d|days?|w|wks?|weeks?|m|months?)$/.exec(s))) {
-    const n = +m[1];
-    date = m[2][0] === "d" ? add(n) : m[2][0] === "w" ? add(7 * n)
-      : new Date(y, mo + n, Math.min(d, new Date(y, mo + n + 1, 0).getDate()));
-  }
-  else if ((m = /^(next )?([a-z]{2,})$/.exec(s)) && dayOf(m[2]) >= 0) {
-    const diff = (dayOf(m[2]) - today.getDay() + 7) % 7;
-    date = add(m[1] && diff === 0 ? 7 : diff);
-  }
-  else if ((m = /^([a-z]+) (\d{1,2})(?:,? (\d{4}))?$/.exec(s)) && monthOf(m[1]) >= 0) {
-    date = m[3] ? exact(+m[3], monthOf(m[1]), +m[2]) : upcoming(monthOf(m[1]), +m[2]);
-  }
-  else if ((m = /^(\d{1,2}) ([a-z]+)(?: (\d{4}))?$/.exec(s)) && monthOf(m[2]) >= 0) {
-    date = m[3] ? exact(+m[3], monthOf(m[2]), +m[1]) : upcoming(monthOf(m[2]), +m[1]);
-  }
-  else if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(s))) {
-    date = m[3] ? exact(m[3].length === 2 ? 2000 + +m[3] : +m[3], m[1] - 1, +m[2]) : upcoming(m[1] - 1, +m[2]);
-  }
-  else if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) date = exact(+m[1], m[2] - 1, +m[3]);
-  else if ((m = /^(\d{1,2})(?:st|nd|rd|th)?$/.exec(s))) {
-    // Bare day of month: this month, next once passed.
-    date = exact(y, mo, +m[1]);
-    if (date && date < today) date = exact(y, mo + 1, +m[1]);
-  }
-  return date ? withSlot(ymd(date), time) : null;
-}
-
 // Dated entries first, soonest on top; undated keep their manual order below
 // (sort is stable). Applied whenever a date is set or cleared.
 function sortByDue(list) {
@@ -1425,10 +1363,12 @@ function armDueTimer(plan) {
 }
 
 // ---------- due dialog ----------
-// Desktop: type (live preview + calendar following it), Enter stores; clicking
-// a day fills the field. Touch (no keyboard, no Confirm): calendar → press day
-// → Morning / Afternoon / Evening / None (header = that day) = stored and closed.
-// Touch backdrop: calendar = clear date; slot stage = all-day. Desktop backdrop = cancel.
+// Desktop: calendar alone, keyboard only (no mouse), day cursor. ←/→ (h/l) day,
+// ↑/↓ (k/j) week, Ctrl + ←/↑ (h/k) previous month, Ctrl + →/↓ (l/j) next month, Enter = all-day, m / a / e = that
+// slot, Esc / Backspace / Delete = clear date. Touch (no
+// keyboard, no Confirm): calendar → press day → Morning / Afternoon / Evening /
+// None (header = that day) = stored and closed. Touch backdrop: calendar = clear
+// date; slot stage = all-day. Desktop backdrop = cancel.
 // Nodes (42 days) are built once and only re-marked; all
 // listeners are wired once (setupDue), state lives in `due` while open.
 let due = null; // { list, entry, shown, day, cur }
@@ -1464,15 +1404,11 @@ function setPreview(text) {
   if (p.scrollWidth > p.clientWidth) p.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(p).fontSize) * p.clientWidth / p.scrollWidth)}px`;
 }
 
-// Desktop: the text field is the source of truth. `follow` = calendar jumps to
-// the parsed date (off when the arrows step months).
-function showDue(follow = true) {
-  const v = parseDue($("due-input").value);
-  setPreview(v ? dueLong(v) : v === "" && due.entry.due ? "Clear date" : "");
-  const p = v ? dueDate(v) : null;
-  if (follow && p) due.shown = p.date;
-  renderCal(due.shown, p && ymd(p.date));
-  return v;
+// Desktop cursor (`due.day`, a Date): grid shows its month (no header).
+function showCursor() {
+  const d = due.day;
+  due.shown = new Date(d.getFullYear(), d.getMonth(), 1);
+  renderCal(due.shown, ymd(d));
 }
 
 // Stores `v` (canonical due string, "" = clear) and closes.
@@ -1501,70 +1437,80 @@ function openDue(target = selected()) {
   const dlg = $("due");
   const cur = dueDate(target.entry.due);
   due = { ...target, shown: new Date(), day: null, cur };
-  $("due-input").value = dueText(target.entry.due || "");
   setScene(dlg);
   const wall = dlg.querySelector(".scene").style.cssText; // same wallpaper on every panel
   dlg.querySelectorAll(".scene").forEach((s) => { s.style.cssText = wall; });
   dlg.dataset.step = "day";
   setMode("palette");
-  showDue();
+  if (state.isTouch) { setPreview(""); renderCal(due.shown, cur && ymd(cur.date)); }
+  else { due.day = midnight(cur ? cur.date : new Date()); showCursor(); }
   dlg.showModal();
-  if (!state.isTouch) { $("due-input").focus(); $("due-input").select(); }
-  else dlg.focus(); // not the first arrow button (would draw its focus ring)
+  dlg.focus(); // not the first arrow button (would draw its focus ring)
 }
 
+const DUE_KEYS = { m: "morning", a: "afternoon", e: "evening", Enter: "none" };
+const DUE_STEPS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, h: -1, l: 1, k: -7, j: 7 };
+
 function setupDue() {
-  const dlg = $("due"), input = $("due-input"), grid = $("cal-grid");
+  const dlg = $("due"), grid = $("cal-grid");
   const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
   grid.append(...DAY_NAMES.map((n) => span("cal-wd", cap3(n))));
   calCells = Array.from({ length: 42 }, () => grid.appendChild(span("cal-day", "")));
 
-  // Touch acts on pointerdown (next step on press); desktop on click.
-  const press = (el, fn) => el.addEventListener(state.isTouch ? "pointerdown" : "click", (e) => {
-    if (fn(e) !== false && state.isTouch) { e.preventDefault(); swallowNextClick(); }
+  // Touch acts on pointerdown (next step on press); desktop has no mouse support.
+  const press = (el, fn) => state.isTouch && el.addEventListener("pointerdown", (e) => {
+    if (fn(e) !== false) { e.preventDefault(); swallowNextClick(); }
   });
-  const submit = () => { const v = showDue(); if (v !== null) commitDue(v); };
-  $("due-form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
-  input.addEventListener("input", () => showDue());
-  dlg.querySelectorAll(".cal-nav").forEach((b) => press(b, () => {
-    due.shown = new Date(due.shown.getFullYear(), due.shown.getMonth() + +b.dataset.step, 1);
-    showDue(false);
-  }));
+  $("due-form").addEventListener("submit", (e) => e.preventDefault());
+  // Month arrows: desktop moves the cursor a month (day clamped), touch pages.
+  const month = (n) => {
+    if (state.isTouch) { due.shown = new Date(due.shown.getFullYear(), due.shown.getMonth() + n, 1); renderCal(due.shown, due.cur && ymd(due.cur.date)); return; }
+    const d = due.day, last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+    due.day = new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last));
+    showCursor();
+  };
+  dlg.querySelectorAll(".cal-nav").forEach((b) => press(b, () => month(+b.dataset.step)));
   press(dlg, (e) => {
     if (e.target !== dlg) return false;
-    if (!state.isTouch) dlg.close();
-    else if (dlg.dataset.step === "day") commitDue("");
+    if (dlg.dataset.step === "day") commitDue("");
     else commitDue(due.day);
   });
   press(grid, (e) => {
     const d = e.target.closest(".cal-day")?.dataset.day;
     if (!d) return false;
-    if (state.isTouch) {
-      const { cur } = due;
-      due.day = d;
-      setPreview(dueLong(d));
-      const sel = cur?.timed ? slotName(cur.date.getHours()) : cur ? "none" : null;
-      for (const btn of $("due-slots").children) btn.toggleAttribute("data-sel", btn.dataset.slot === sel);
-      dlg.dataset.step = "time";
-      return;
-    }
-    // Desktop: fill the field (keeps a typed time), keep typing.
-    const v = parseDue(input.value);
-    input.value = dueText(d + (v?.slice(10) || ""));
-    showDue();
-    input.focus();
+    const { cur } = due;
+    due.day = d;
+    setPreview(dueLong(d));
+    const sel = cur?.timed ? slotName(cur.date.getHours()) : cur ? "none" : null;
+    for (const btn of $("due-slots").children) btn.toggleAttribute("data-sel", btn.dataset.slot === sel);
+    dlg.dataset.step = "time";
   });
   dlg.addEventListener("close", () => {
     if (!due.done) setMode("normal");
     due = null;
   });
-  if (!state.isTouch) return;
+  if (state.isTouch) {
+    fastTap($("due-slots"), (e) => {
+      const slot = e.target.closest("[data-slot]")?.dataset.slot;
+      if (!slot) return false;
+      commitDue(withSlot(due.day, slot));
+    });
+    return;
+  }
 
-  fastTap($("due-slots"), (e) => {
-    const slot = e.target.closest("[data-slot]")?.dataset.slot;
-    if (!slot) return false;
-    commitDue(withSlot(due.day, slot));
+  dlg.addEventListener("keydown", (e) => {
+    if (e.altKey || e.metaKey || !due) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (e.ctrlKey) { if (DUE_STEPS[k]) month(Math.sign(DUE_STEPS[k])); else return; }
+    else if (DUE_STEPS[k]) {
+      const d = due.day;
+      due.day = new Date(d.getFullYear(), d.getMonth(), d.getDate() + DUE_STEPS[k]);
+      showCursor();
+    }
+    else if (DUE_KEYS[k]) commitDue(withSlot(ymd(due.day), DUE_KEYS[k]));
+    else if (k === "Escape" || k === "Backspace" || k === "Delete") commitDue("");
+    else return;
+    e.preventDefault(); e.stopPropagation(); // board key handler would see Esc after close (deselects)
   });
 }
 

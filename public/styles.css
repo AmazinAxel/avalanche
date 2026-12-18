@@ -810,11 +810,11 @@ body.touch .entry[data-swiping]::after {
   margin-inline: auto;
 }
 
-/* Dialog: resolved date under the typed text (what Enter stores). */
+/* Dialog header: the day under the cursor (desktop) / picked day (touch). */
 #due-preview {
   display: block;
-  margin-top: var(--s);
-  min-height: 1lh; /* reserved: unparseable input shows nothing */
+  min-height: 1lh; /* reserved: touch shows nothing until a day is picked */
+  font-size: 24px;
   white-space: nowrap; /* one line; openDue's fit() shrinks the font instead */
   overflow: hidden;
   font-weight: 700;
@@ -908,14 +908,9 @@ body.touch.kb.ed-entry[data-mode="insert"] #due-btn {
   color: var(--light1);
 }
 
-/* Touch: pick, don't type. Header = resolved date only (no keyboard). */
-body.touch #due-input {
+/* Desktop: calendar only, no header (keys move the cursor in the grid). */
+body:not(.touch) #due .scene:first-child {
   display: none;
-}
-
-body.touch #due-preview {
-  margin-top: 0;
-  font-size: 24px;
 }
 
 body.touch .cal-nav {
