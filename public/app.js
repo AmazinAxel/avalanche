@@ -1340,10 +1340,15 @@ function dueLong(due) {
   return `${cap3(DAY_NAMES[date.getDay()])} ${monthDay(date)}${timed ? ", " + slotName(date.getHours()) : ""}`;
 }
 
-// Dated entries first, soonest on top; undated keep their manual order below
-// (sort is stable). Applied whenever a date is set or cleared.
-function sortByDue(list) {
-  list.entries.sort((a, b) => (!a.due - !b.due) || (a.due && b.due ? (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) : 0));
+// Places only `entry` (just dated): before the first other entry that is
+// undated or due later. Everything else stays where it is (manual moves survive);
+// clearing a date moves nothing (caller skips).
+function placeByDue(list, entry) {
+  const rest = list.entries.filter((e) => e !== entry);
+  let i = rest.findIndex((e) => !e.due || e.due > entry.due);
+  if (i < 0) i = rest.length;
+  rest.splice(i, 0, entry);
+  list.entries = rest;
 }
 
 // Relative tags go stale at midnight, a timed one turns late at its minute:
@@ -1417,7 +1422,7 @@ function commitDue(v, keep = false) {
   if (v !== (entry.due || "")) {
     pushHistory();
     if (v) entry.due = v; else delete entry.due;
-    if (!keep) sortByDue(list); // Shift+commit (desktop): date set, position kept
+    if (v && !keep) placeByDue(list, entry); // Shift+commit (desktop) or clear: position kept
     save();
   }
   // Selection follows the entry to its sorted spot.
