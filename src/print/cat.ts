@@ -162,6 +162,7 @@ export class Printer {
       frame(CMD.quality, [quality]),
       frame(CMD.energy, [energy >> 8, energy & 0xff]), // big-endian; ignored by PD01, kept per reference sequence
       frame(CMD.drawMode, [0x01]), // "apply energy"
+      frame(CMD.paper, [0x04, 0x00]), // take up gear backlash first, else first rows (= slip bottom, printed upside down) squash/vanish
       frame(CMD.lattice, LATTICE_START),
       ...rows.map((r) => frame(CMD.bitmap, r)),
       frame(CMD.feed, [feed]),
