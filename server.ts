@@ -309,11 +309,17 @@ async function route(req: Request, url: URL): Promise<Response> {
 
   // Read-only calendar feed of dated entries; reminders = its VALARMs (calendar app fires them).
   if (path === "/api/cal.ics" && (req.method === "GET" || req.method === "HEAD")) {
+    // Subscribed calendars poll this (iCalendar has no push). The body only
+    // changes with the data version, so each poll that brings the ETag back is
+    // a 304 with no body: the poll costs a header compare, not a feed.
     const data = getData(db);
+    const etag = `"v${data.version}"`;
+    const headers = { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-cache", ETag: etag };
+    if (req.headers.get("If-None-Match")?.split(/\s*,\s*/).some((t) => t === etag || t === `W/${etag}` || t === "*")) {
+      return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": "no-cache" } });
+    }
     if (icsCache?.version !== data.version) icsCache = { version: data.version, body: buildIcs(data) };
-    return new Response(req.method === "HEAD" ? null : icsCache.body, {
-      headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-cache" },
-    });
+    return new Response(req.method === "HEAD" ? null : icsCache.body, { headers });
   }
 
   if (path.startsWith("/api/")) return new Response(null, { status: 404 });

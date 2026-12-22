@@ -27,9 +27,13 @@ const activePlan = () =>
 
 // ---------- persistence ----------
 // Throttled to one PUT per SAVE_INTERVAL ms; beforeunload guards a pending write.
+// A write that can't reach the server (offline, 5xx) stays pending and goes out
+// on the next event that can mean it will land: back online, tab shown again,
+// window focused (`resumeSave`). No retry timer.
 const SAVE_INTERVAL = 5000;
 let saveTimer = null;
 let savePending = false;
+let saving = false;
 let lastSaveAt = 0;
 
 async function flushSave() {
@@ -37,6 +41,12 @@ async function flushSave() {
   if (!savePending) return;
   savePending = false;
   lastSaveAt = Date.now();
+  saving = true;
+  try { await putData(); }
+  catch { savePending = true; } // never reached the server: keep it for resumeSave
+  finally { saving = false; }
+}
+async function putData() {
   // Strip blank entries while serializing, so an in-progress edit survives in
   // memory. An entry carrying an image is never blank — the picture is its
   // content, and dropping it here would hide the reference from the server,
@@ -65,6 +75,20 @@ async function flushSave() {
     const v = res.headers.get("X-Plan-Version");
     if (v) state.data.version = Number(v);
   }
+  // Server trouble (or a proxy in between): same as offline, retried on the
+  // next resume event. A 4xx is a real rejection and is not retried.
+  else if (res.status >= 500) savePending = true;
+}
+// Pending write that isn't scheduled or in flight (it failed): send it now.
+// Hooked to `online`, focus and the tab becoming visible.
+function resumeSave() {
+  if (savePending && !saveTimer && !saving) saveNow();
+}
+// Leaving the tab (app switch, screen off) sends a throttled write at once
+// instead of holding it for up to SAVE_INTERVAL: a hidden tab may be frozen
+// before its timer fires, leaving the other device on stale data.
+function flushOnHide() {
+  if (saveTimer) saveNow();
 }
 function save() {
   scrubHistory();
@@ -127,7 +151,12 @@ function stepHistory(from, to) {
 }
 
 // ---------- mode ----------
-function setMode(mode) { body.dataset.mode = mode; }
+function setMode(mode) {
+  body.dataset.mode = mode;
+  // Due tags that went stale while editing: repaint once the caller is done
+  // (most callers render right after this, which re-arms and clears the flag).
+  if (mode === "normal" && dueStale) queueMicrotask(() => { if (dueStale && body.dataset.mode === "normal") render(); });
+}
 
 // ---------- render ----------
 // Mobile keyboards autocorrect a typed `--` into an em dash, which would make
@@ -426,6 +455,9 @@ function setDragEnabled(on) {
 
 // Auto-scroll a list while dragging an entry near its top/bottom edge. Works for
 // both desktop (native drag -> dragover) and touch (Sortable fallback -> touchmove).
+// Frames run only while the pointer sits in an edge zone: a frame that scrolls
+// nothing ends the loop, and the next pointer move starts it again. A drag held
+// still in the middle of a list costs no frames and no layout reads.
 const autoScroll = { active: false, raf: 0, x: 0, y: 0 };
 // Speed for a pointer at `v` inside [lo, hi]: ramps up to `max` px/frame across
 // an edge zone, zero in the middle.
@@ -438,8 +470,10 @@ const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.
 function autoScrollTrack(e) {
   const t = e.touches?.[0] || e.changedTouches?.[0] || e;
   if (t.clientX != null) { autoScroll.x = t.clientX; autoScroll.y = t.clientY; }
+  if (autoScroll.active && !autoScroll.raf) autoScroll.raf = requestAnimationFrame(autoScrollStep);
 }
 function autoScrollStep() {
+  autoScroll.raf = 0;
   if (!autoScroll.active) return;
   const { x, y } = autoScroll;
   // All rects read first, then only non-zero scrolls written: one layout a frame.
@@ -453,6 +487,7 @@ function autoScrollStep() {
     const r = lastChild.getBoundingClientRect();
     if (inside(r, x, y)) { ul = lastChild; dy = edgeSpeed(y, r.top, r.bottom, Math.max(24, r.height * 0.1), 14); break; }
   }
+  if (!dx && !dy) return; // out of every edge zone: idle until the pointer moves
   if (dx) board.scrollLeft += dx;
   if (dy) ul.scrollTop += dy;
   autoScroll.raf = requestAnimationFrame(autoScrollStep);
@@ -469,6 +504,7 @@ function stopAutoScroll() {
   if (!autoScroll.active) return;
   autoScroll.active = false;
   cancelAnimationFrame(autoScroll.raf);
+  autoScroll.raf = 0;
   document.removeEventListener("dragover", autoScrollTrack, true);
   document.removeEventListener("touchmove", autoScrollTrack, { capture: true });
   document.removeEventListener("pointermove", autoScrollTrack, true);
@@ -1352,10 +1388,15 @@ function placeByDue(list, entry) {
 }
 
 // Relative tags go stale at midnight, a timed one turns late at its minute:
-// one timer for the nearest such moment, re-armed every render.
-let dueTimer = 0;
+// one timer for the nearest such moment, re-armed every render. Firing while a
+// field or dialog is open only marks the tags stale; the switch back to normal
+// mode (setMode) repaints them, instead of the timer re-arming itself.
+// `dueAt` is that moment on the wall clock: a sleeping device can hold a
+// timer past it, so coming back to the page (`catchUpDue`) checks it too.
+let dueTimer = 0, dueAt = Infinity, dueStale = false;
 function armDueTimer(plan) {
   clearTimeout(dueTimer);
+  dueStale = false;
   const now = new Date();
   let next = +midnight(now) + 864e5 - +now;
   for (const list of plan.lists) {
@@ -1364,7 +1405,18 @@ function armDueTimer(plan) {
       if (p?.timed && p.date > now) next = Math.min(next, p.date - now);
     }
   }
-  dueTimer = setTimeout(() => { if (body.dataset.mode === "normal") render(); else armDueTimer(plan); }, next + 50);
+  dueAt = +now + next + 50;
+  dueTimer = setTimeout(dueFired, next + 50);
+}
+function dueFired() {
+  clearTimeout(dueTimer);
+  dueAt = Infinity;
+  if (body.dataset.mode === "normal") render();
+  else dueStale = true;
+}
+// Window focused / tab shown: a due moment that passed while asleep.
+function catchUpDue() {
+  if (Date.now() >= dueAt) dueFired();
 }
 
 // ---------- due dialog ----------
@@ -2299,17 +2351,44 @@ async function reveal() {
   body.classList.add("ready");
 }
 
+// Boot retry, only when the first load failed. Driven by the events that can
+// mean the server is reachable again (`online`, focus, tab shown); while the
+// tab is visible a single backed-off timer also stands in for "server back up",
+// which no browser event reports. A hidden tab runs no timer at all.
+const BOOT_RETRY_MIN = 3000, BOOT_RETRY_MAX = 60000;
+let bootRetry = null; // null = booted (or first try running); else { timer, wait, loading }
+function retryBoot() {
+  if (!bootRetry || bootRetry.loading) return;
+  clearTimeout(bootRetry.timer);
+  bootRetry.timer = 0;
+  bootRetry.loading = true;
+  loadData();
+}
+function armBootRetry() {
+  if (!bootRetry) return;
+  clearTimeout(bootRetry.timer);
+  bootRetry.timer = document.visibilityState === "visible" ? setTimeout(retryBoot, bootRetry.wait) : 0;
+}
+
 async function loadData() {
   // Inlined by the server on the initial page load; only fetched if that read
-  // failed (or the previous fetch did, retried every few seconds).
+  // failed (or the previous fetch did; see retryBoot).
   const boot = $("boot");
   let data = boot ? JSON.parse(boot.textContent) : undefined;
   boot?.remove();
   if (data === undefined) {
     const res = await fetch("/api/data").catch(() => null);
-    data = res?.ok ? await res.json() : null;
+    data = res?.ok ? await res.json().catch(() => null) : null;
   }
-  if (!data) { await reveal(); setTimeout(loadData, 3000); return; }
+  if (!data) {
+    await reveal();
+    bootRetry = bootRetry
+      ? { ...bootRetry, loading: false, wait: Math.min(bootRetry.wait * 2, BOOT_RETRY_MAX) }
+      : { timer: 0, loading: false, wait: BOOT_RETRY_MIN };
+    armBootRetry();
+    return;
+  }
+  bootRetry = null;
   state.data = data;
   state.selection = startSelection();
   if (state.isTouch || innerWidth < 600) body.dataset.view = "single";
@@ -2331,13 +2410,14 @@ function applyRemote(remote) {
 }
 
 // Re-fetch on focus/visibility so another device's edits show up. Skipped while
-// editing or with an unsaved change, to avoid stomping in-progress work.
+// editing, with an unsaved change or a write in flight, to avoid stomping
+// in-progress work.
 // Returning to the tab fires both focus and visibilitychange; `refreshing`
 // folds them into one fetch.
 let refreshing = false;
 async function refresh() {
   if (refreshing || !state.data.plans.length) return; // in flight / not booted yet
-  if (savePending || uploads > 0 || body.dataset.mode === "insert") return;
+  if (savePending || saving || uploads > 0 || body.dataset.mode === "insert") return;
   let res;
   refreshing = true;
   // The server answers 304 (not ok, so nothing to do) while our version is current.
@@ -2352,9 +2432,20 @@ async function refresh() {
   if (remote.version > (state.data.version ?? 0)) applyRemote(remote);
 }
 
-window.addEventListener("focus", refresh);
+// Coming back to the page: boot if the first load failed, send a write that
+// failed while away, repaint due tags whose moment passed while the device
+// slept, then pull other devices' edits. Leaving it: send a held write now.
+function onReturn() {
+  if (bootRetry) { retryBoot(); return; }
+  resumeSave();
+  catchUpDue();
+  refresh();
+}
+window.addEventListener("focus", onReturn);
+window.addEventListener("online", onReturn);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refresh();
+  if (document.visibilityState === "visible") onReturn();
+  else { flushOnHide(); armBootRetry(); }
 });
 
 // An in-flight upload is guarded too: leaving before its reference is saved
