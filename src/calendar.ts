@@ -12,7 +12,7 @@ import type { Data } from "./plan-store";
 const DUE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/;
 
 // RFC 5545 TEXT escaping.
-const esc = (s: string) => s.replace(/[\\;,]/g, (c) => "\\" + c).replace(/\r?\n/g, "\\n");
+const esc = (s: string) => s.replace(/[\\;,]/g, (c) => "\\" + c).replace(/\r\n?|\n/g, "\\n");
 
 // RFC 5545 line folding: 75 octets max, continuation lines start with a space.
 function fold(line: string): string {
@@ -48,7 +48,7 @@ export function buildIcs(data: Data): string {
         const [, y, mo, d, hh, mm] = m;
         const date = `${y}${mo}${d}`;
         const summary = e.text.split("\n")[0] || "(image)";
-        lines.push("BEGIN:VEVENT", `UID:${e.id}@plan`, `DTSTAMP:${stamp}`);
+        lines.push("BEGIN:VEVENT", `UID:${esc(e.id)}@plan`, `DTSTAMP:${stamp}`);
         if (hh) lines.push(`DTSTART:${date}T${hh}${mm}00`, "DURATION:PT30M");
         else lines.push(`DTSTART;VALUE=DATE:${date}`, `DTEND;VALUE=DATE:${nextDay(+y, +mo, +d)}`, "TRANSP:TRANSPARENT");
         lines.push(`SUMMARY:${esc(summary)}`, `DESCRIPTION:${esc(`${plan.name} / ${list.name}${e.text.includes("\n") ? "\n\n" + e.text : ""}`)}`);

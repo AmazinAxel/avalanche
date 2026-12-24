@@ -85,8 +85,18 @@ export function getJson(db: Database): string {
   return cacheJson;
 }
 
+// Every field the page, the calendar feed and the slip read. A blob with a wrong
+// type in one of them would make each later request throw until fixed by hand.
+const str = (v: unknown) => typeof v === "string";
+const optStr = (v: unknown) => v == null || str(v);
+const isData = (d: Data) =>
+  Array.isArray(d?.plans) && d.plans.every((p) =>
+    str(p?.id) && str(p.name) && optStr(p.background) && Array.isArray(p.lists) && p.lists.every((l) =>
+      str(l?.id) && str(l.name) && Array.isArray(l.entries) && l.entries.every((e) =>
+        str(e?.id) && str(e.text) && optStr(e.due) && optStr(e.image))));
+
 export function putData(db: Database, data: Data): void {
-  if (!data || !Array.isArray(data.plans)) throw new Error("invalid data");
+  if (!isData(data)) throw new Error("invalid data");
   if (!data.plans.some(p => p.name === "Plan")) throw new Error("default plan 'Plan' is required");
   const json = JSON.stringify(data);
   db.query("INSERT OR REPLACE INTO data (id, json) VALUES (1, ?)").run(json);
