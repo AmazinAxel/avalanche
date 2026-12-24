@@ -1,6 +1,6 @@
-// The whole backend: a Bun HTTP server over one SQLite file. Meant to sit
-// behind `tailscale serve`, which terminates HTTPS and limits access to the
-// tailnet, so there is no auth here at all — bind it to anything but localhost
+// The whole backend: a Bun HTTP server over one SQLite file. There is no auth
+// here at all: the homelab webserver's proxy is the only way in and does the
+// access control (see AGENTS.md, Security) — bind this to anything but localhost
 // and anyone who can reach the port has the data.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -170,7 +170,6 @@ function harden(res: Response, path: string): Response {
   const h = res.headers;
   h.set("X-Content-Type-Options", "nosniff");
   h.set("Referrer-Policy", "no-referrer");
-  h.set("Strict-Transport-Security", "max-age=31536000");
   if (path.startsWith("/api/") && !h.has("Cache-Control")) h.set("Cache-Control", "no-store");
   return res;
 }

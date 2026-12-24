@@ -11,8 +11,8 @@ Deployment:
 - `flake.nix`: no inputs, one output `overlays.default` → `pkgs.plan` on host nixpkgs: `dist/` from `build.ts` + server bundled by `bun build --minify` into one `server.js`.
 - `server.js` listens on import; homelab's existing bun webserver does `await import(process.env.PLAN_SERVER)` (saves a runtime). Shared process, separate sockets (webserver `:80`, plan `127.0.0.1:8787`); crash in either kills both.
 - Page shell rewritten once at startup and split; serving `/` = string concat.
-- HTTPS + tailnet-only via `tailscale serve`, run once by hand (`sudo tailscale serve --bg 8787`); persisted by tailscaled. HTTPS required anyway (`crypto.randomUUID`, clipboard need secure context).
-- No auth; tailnet membership is auth. Never bind public.
+- Reached at `http://plan.amazinaxel.com` / the hub's mesh addresses: plain HTTP inside WireGuard, proxied by the homelab webserver (snowflake `hosts/alechomelab/webserver`). Not a secure context: `crypto.randomUUID` and the async clipboard are missing there, client falls back.
+- No auth here; the proxy decides who gets in (Security). Never bind public.
 
 ## Data model
 ```ts
@@ -74,8 +74,10 @@ PD01 cat thermal printer (BLE, fw 1.0.11, 384 dots/58 mm) prints today's + overd
 - `bun src/print/job.ts --items` / `--dry`: layout as text / ASCII art, no Bluetooth. `probe.ts <mac>`: query state/info; `--print`, `--ladder` test strips (paper!).
 
 ## Security
-- No auth; tailnet = access control.
-- `harden()` in `server.ts`, every response: page CSP (scripts self only, `frame-ancestors 'none'`), `nosniff`, `Referrer-Policy: no-referrer`, HSTS. `/api/` responses without own `Cache-Control` get `no-store`. New third-party script/frame → add to `CSP`.
+- No auth. Whole boundary = loopback bind + the webserver proxy, which must keep all three: source is a trusted mesh peer's address; `Host` on its allowlist (else a web page can rebind its own DNS name to the hub and use the API as same-origin); `Origin`, when sent, matches `Host`. Any other way in (tunnel, second proxy) needs the same checks.
+- Anything on a trusted device that can open a socket has full read/write. No CORS headers, ever: they would undo the preflight that stops other sites' writes.
+- `putData` checks the type of every field the server reads (400, blob unchanged); ids and text are escaped into the calendar feed.
+- `harden()` in `server.ts`, every response: page CSP (scripts self only, `frame-ancestors 'none'`), `nosniff`, `Referrer-Policy: no-referrer`. No HSTS: ignored over plain HTTP. `/api/` responses without own `Cache-Control` get `no-store`. New third-party script/frame → add to `CSP`.
 - Static files resolved under `dist/`; escape refused.
 
 ## API
