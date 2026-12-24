@@ -244,6 +244,7 @@ function fillEntry(it, e) {
   if (e.image) it.appendChild(imgFor(e.image, e.imageSize));
   it.toggleAttribute("data-sep", isSep(e.text));
   it.toggleAttribute("data-todo", !!e.todo);
+  it.toggleAttribute("data-future", !!due?.future);
   it.toggleAttribute("data-img-only", !!e.image && !e.text);
   it._k = k;
   return true;
@@ -1367,7 +1368,7 @@ function dueLabel(due, now = new Date()) {
   let text = n < 0 ? `${-n}d late` : n === 0 ? "Today" : n === 1 ? "Tomorrow" : n < 7 ? cap3(DAY_NAMES[date.getDay()]) : monthDay(date, now);
   if (timed && n === 0) text = "This " + slotName(date.getHours());
   else if (timed && n > 0) text += " " + slotName(date.getHours());
-  return { text, late: timed ? date <= now : n < 0 };
+  return { text, late: timed ? date <= now : n < 0, future: n > 0 };
 }
 
 // Dialog preview: always absolute ("Fri Dec 11, morning").

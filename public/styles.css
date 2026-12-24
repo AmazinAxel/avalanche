@@ -783,6 +783,16 @@ body.touch .entry[data-swiping]::after {
 
 /* ---- due dates ---- */
 
+/* Due tomorrow or later: not my concern today → text grays (tag keeps its
+   color). Todo or being edited reads normally. */
+.entry[data-future]:not([data-todo]) {
+  color: var(--light3);
+}
+
+body[data-mode="insert"] .entry[data-future][data-selected] {
+  color: inherit;
+}
+
 /* Tag = square --blue3 box above the entry text (cabin .active); late = --red.
    A todo row is already --blue3, so its tag drops to --dark2. */
 .entry .due {
