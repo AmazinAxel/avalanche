@@ -215,8 +215,8 @@ function newSection(l) {
   // scrollTop, which forced a layout whenever anything had dirtied style.
   ul.addEventListener("scroll", () => { ul._top = ul.scrollTop; }, { passive: true });
   el.append(name);
-  // Trash over the header while the list is empty, "+" bottom-right for a new
-  // entry at the top.
+  // "+" bottom-right for a new entry at the top; while the list is empty it
+  // sits over the header, left of the trash.
   if (state.isTouch) el.append(
     listButton("list-del", "Delete list", ICON_TRASH, () => deleteListById(l.id)),
     listButton("list-add", "New entry", ICON_PLUS, () => newEntryAtTop(l.id)));

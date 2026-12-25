@@ -172,9 +172,10 @@ li.entry {
   -webkit-user-select: none;
 }
 
-/* .list-del takes the header's font so its 1lh is the header row's */
+/* buttons over an empty list's header take its font so their 1lh is that row's */
 .list-name,
-.list-del {
+.list-del,
+.list[data-empty] .list-add {
   font-weight: 700;
   font-size: 22px;
   /* whole pixels, see body */
@@ -186,7 +187,7 @@ li.entry {
   transition: border-bottom-color 0.15s var(--ease);
 }
 
-/* touch empty list: header is the whole list (trash centered in it), no divider */
+/* touch empty list: header is the whole list (+ and trash centered in it), no divider */
 body.touch .list[data-empty] .list-name {
   border-bottom: none;
 }
@@ -622,9 +623,9 @@ body.touch[data-dots]:not(.kb) #board {
 }
 
 /* Per-list buttons (render()): "+" bottom-right adds an entry at the top; an
-   empty list shows trash over the header instead. Centered on the row they
+   empty list shows it over the header, left of the trash. Centered on the row they
    overlay: the button takes that row's font, so a row = 2 * --m + 1lh. */
-body.touch:not([data-mode="insert"]) .list:not([data-empty]) .list-add,
+body.touch:not([data-mode="insert"]) .list .list-add,
 body.touch:not([data-mode="insert"]) .list[data-empty] .list-del {
   display: grid;
 }
@@ -647,12 +648,18 @@ body.touch:not([data-mode="insert"]) .list[data-empty] .list-del {
   bottom: var(--gap);
 }
 
-.list-del {
+.list-del,
+.list[data-empty] .list-add {
   /* centered in the empty list (header row + the empty .entries' --s drop strip),
      same distance from the right */
   --inset: calc((2 * var(--m) + 1lh + var(--s) - var(--btn)) / 2);
   top: var(--inset);
   right: var(--inset);
+}
+
+.list[data-empty] .list-add {
+  bottom: auto;
+  right: calc(var(--inset) + var(--btn) + var(--gap));
 }
 
 /* Entries swipe sideways (setupTouch): browser pans vertically only. */
