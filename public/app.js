@@ -1818,7 +1818,11 @@ function openImageViewFromNode(imgEl) {
   const dlg = $("img-view");
   // imgSrc, not imgUrl: an image pasted this session opens from the in-memory
   // copy, with no round-trip.
-  const openTab = () => { if (imgView) window.open(imgSrc(imgView.id), "_blank", "noopener"); };
+  const openTab = () => {
+    if (!imgView) return;
+    window.open(imgSrc(imgView.id), "_blank", "noopener");
+    dlg.close();
+  };
   // Re-encode the shown picture as PNG, the one image type every browser's
   // clipboard accepts. Encoded ahead (idle after the picture loads) so the tap writes a
   // ready Blob: Android WebViews (Via) reject the Promise-valued ClipboardItem.
@@ -1833,7 +1837,9 @@ function openImageViewFromNode(imgEl) {
   const copy = () => {
     const img = $("img-view-img");
     if (!imgView || !img.naturalWidth) return;
+    // encode() draws synchronously, so the picture is captured before the close.
     const png = imgView.png || encode(img);
+    dlg.close(); // at once: the write finishes behind the board
     if (!navigator.clipboard?.write) {
       // Servo (flurry sideview): no clipboard.write. Hand the PNG to the host on its
       // console channel (\u0002 prefix, base64); it offers the bytes as image/png.
